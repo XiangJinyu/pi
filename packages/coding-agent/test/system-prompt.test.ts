@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 import { buildSystemPrompt } from "../src/core/system-prompt.ts";
 
 describe("buildSystemPrompt", () => {
@@ -109,6 +110,75 @@ describe("buildSystemPrompt", () => {
 			});
 
 			expect(prompt.match(/- Use dynamic_tool for summaries\./g)).toHaveLength(1);
+		});
+	});
+
+	describe("harness-level toggles", () => {
+		test("omits default guidelines when includeDefaultGuidelines is false", () => {
+			const prompt = buildSystemPrompt({
+				selectedTools: ["read"],
+				contextFiles: [],
+				skills: [],
+				cwd: process.cwd(),
+				includeDefaultGuidelines: false,
+			});
+
+			expect(prompt).not.toContain("Be concise in your responses");
+			expect(prompt).not.toContain("Show file paths clearly");
+		});
+
+		test("omits the pi documentation block when includePiDocs is false", () => {
+			const prompt = buildSystemPrompt({
+				selectedTools: ["read"],
+				contextFiles: [],
+				skills: [],
+				cwd: process.cwd(),
+				includePiDocs: false,
+			});
+
+			expect(prompt).not.toContain("Pi documentation");
+		});
+
+		test("replaces the intro paragraph when promptIntro is set", () => {
+			const prompt = buildSystemPrompt({
+				selectedTools: ["read"],
+				contextFiles: [],
+				skills: [],
+				cwd: process.cwd(),
+				promptIntro: "You are Pi, a terse agent.",
+			});
+
+			expect(prompt).toContain("You are Pi, a terse agent.");
+			expect(prompt).not.toContain("You are an expert coding assistant");
+		});
+
+		test("does not inject skills when injectSkills is false", () => {
+			const skills = [
+				{
+					name: "demo-skill",
+					description: "demo",
+					filePath: "/tmp/demo/SKILL.md",
+					baseDir: "/tmp/demo",
+					sourceInfo: createSyntheticSourceInfo("/tmp/demo/SKILL.md", { source: "project" }),
+					disableModelInvocation: false,
+				},
+			];
+			const withSkills = buildSystemPrompt({
+				selectedTools: ["read"],
+				contextFiles: [],
+				skills,
+				cwd: process.cwd(),
+			});
+			const withoutSkills = buildSystemPrompt({
+				selectedTools: ["read"],
+				contextFiles: [],
+				skills,
+				cwd: process.cwd(),
+				injectSkills: false,
+			});
+
+			expect(withSkills).toContain("demo-skill");
+			expect(withoutSkills).not.toContain("demo-skill");
 		});
 	});
 });

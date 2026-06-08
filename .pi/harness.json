@@ -1,0 +1,85 @@
+{
+  // ===========================================================================
+  // pi harness 配置 (JSONC: 支持 // 注释和尾逗号)
+  // ---------------------------------------------------------------------------
+  // 这是 pi 中"影响模型行为"的旋钮层，独立于运营配置 settings.json。
+  // 加载顺序(后者覆盖前者，深合并): 全局 ~/.pi/agent/harness.json -> 项目 .pi/harness.json
+  // 下面每个值都等于框架内原本的硬编码默认值，因此整文件 = 不写 = 行为不变。
+  // 改某一项时，其它项保持默认即可(深合并)。这是给模型的"安全自我修改接口":
+  // 只在受控参数空间内调整，不碰底层代码。
+  // ===========================================================================
+
+  // ---- 工具相关 ----
+  "tools": {
+    // 会话启动时默认激活的内置工具。可增删，例如只读模式可设为 ["read","grep","find","ls"]
+    "default": ["read", "bash", "edit", "write"],
+
+    // 工具输出截断阈值(任一先到先截断)。调小=省 token/上下文，调大=给模型更多原始输出
+    "truncation": {
+      "maxLines": 2000,          // 单次工具输出最大行数(read/bash 等)
+      "maxBytes": 51200,         // 单次工具输出最大字节数(50KB)
+      "grepMaxLineLength": 500   // grep 单行匹配最多保留多少字符
+    },
+
+    // 各搜索/列举工具默认返回的条目上限(模型可在调用时用 limit 参数覆盖)
+    "limits": {
+      "ls": 500,    // ls 默认最多列多少条目
+      "find": 1000, // find 默认最多返回多少结果
+      "grep": 100   // grep 默认最多返回多少匹配
+    },
+
+    "bash": {
+      // 模型未指定 timeout 时的默认超时(秒)。null = 不设默认超时(原行为)。
+      // 设成数字可防止命令挂死，例如 120
+      "defaultTimeoutSeconds": null
+    },
+
+    "read": {
+      // 图片发给模型前自动缩放的最大尺寸。调小=省视觉 token，但可能丢细节
+      "image": {
+        "maxWidth": 2000,
+        "maxHeight": 2000
+      }
+    }
+  },
+
+  // ---- 采样参数(发给 provider 的生成参数) ----
+  // 均为 null 时保持 provider/模型默认(原行为)。仅在非 null 时下传。
+  "model": {
+    // 采样温度。注意: thinking 开启时或 temperature-locked 模型(如 Opus 4.7+)会自动忽略
+    "temperature": null,
+    // 单次回复最大输出 token。null = 用模型上限(并自动为 thinking 预算留空间)
+    "maxTokens": null,
+    // prompt 缓存保留策略: "none" | "short" | "long"。null = provider 默认("short")
+    "cacheRetention": null
+  },
+
+  // ---- 系统提示词 ----
+  "systemPrompt": {
+    // 开场角色段。null = 内置("You are an expert coding assistant…")。
+    // 设字符串可只换开场身份，而不必整体替换 prompt。custom 非 null 时本项被忽略
+    "intro": null,
+    // 是否注入两条内置常驻准则("Be concise"/"Show file paths")。false = 不注入
+    "defaultGuidelines": true,
+    // 是否注入"pi 文档指引"那一大段。日常编码用不到时设 false 可省 token
+    "includePiDocs": true,
+    // 追加的额外准则(每条一个 bullet)，例如 ["Prefer rg over grep"]
+    "guidelines": [],
+    // 追加到 prompt 末尾的自由文本。null = 不追加
+    "append": null,
+    // 完全替换默认系统提示词。null = 用默认。设了它，上面的 intro/默认段都不再生效
+    "custom": null
+  },
+
+  // ---- 技能(skills) ----
+  "skills": {
+    // 是否把发现的 skills 注入系统提示词。false = 模型看不到可用 skills 列表
+    "inject": true
+  },
+
+  // ---- 项目上下文文件 ----
+  "context": {
+    // 每个目录中按顺序探测的上下文文件名(自项目向上逐级查找并注入)
+    "filenames": ["AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"]
+  }
+}

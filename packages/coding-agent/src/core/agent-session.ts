@@ -79,6 +79,7 @@ import {
 	wrapRegisteredTools,
 } from "./extensions/index.ts";
 import { emitSessionShutdownEvent } from "./extensions/runner.ts";
+import { HarnessConfigManager } from "./harness-config.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import type { ModelRegistry } from "./model-registry.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
@@ -158,6 +159,8 @@ export interface AgentSessionConfig {
 	agent: Agent;
 	sessionManager: SessionManager;
 	settingsManager: SettingsManager;
+	/** Harness config (behavior-affecting parameters). Default: HarnessConfigManager.inMemory() with built-in defaults. */
+	harnessConfig?: HarnessConfigManager;
 	cwd: string;
 	/** Models to cycle through with Ctrl+P (from --models flag) */
 	scopedModels?: Array<{ model: Model<any>; thinkingLevel?: ThinkingLevel }>;
@@ -257,6 +260,7 @@ export class AgentSession {
 	readonly agent: Agent;
 	readonly sessionManager: SessionManager;
 	readonly settingsManager: SettingsManager;
+	readonly harnessConfig: HarnessConfigManager;
 
 	private _scopedModels: Array<{ model: Model<any>; thinkingLevel?: ThinkingLevel }>;
 
@@ -326,6 +330,7 @@ export class AgentSession {
 		this.agent = config.agent;
 		this.sessionManager = config.sessionManager;
 		this.settingsManager = config.settingsManager;
+		this.harnessConfig = config.harnessConfig ?? HarnessConfigManager.inMemory();
 		this._scopedModels = config.scopedModels ?? [];
 		this._resourceLoader = config.resourceLoader;
 		this._customTools = config.customTools ?? [];
@@ -911,20 +916,37 @@ export class AgentSession {
 
 		const loaderSystemPrompt = this._resourceLoader.getSystemPrompt();
 		const loaderAppendSystemPrompt = this._resourceLoader.getAppendSystemPrompt();
-		const appendSystemPrompt =
-			loaderAppendSystemPrompt.length > 0 ? loaderAppendSystemPrompt.join("\n\n") : undefined;
 		const loadedSkills = this._resourceLoader.getSkills().skills;
 		const loadedContextFiles = this._resourceLoader.getAgentsFiles().agentsFiles;
+
+		const harnessPrompt = this.harnessConfig.get().systemPrompt;
+		const injectSkills = this.harnessConfig.get().skills.inject;
+		// Harness guidelines extend the tool-derived guidelines.
+		if (harnessPrompt.guidelines.length > 0) {
+			promptGuidelines.push(...harnessPrompt.guidelines);
+		}
+		// Harness append extends the loader append (both end up after the prompt body).
+		const appendParts = [...loaderAppendSystemPrompt];
+		if (harnessPrompt.append) {
+			appendParts.push(harnessPrompt.append);
+		}
+		const appendSystemPrompt = appendParts.length > 0 ? appendParts.join("\n\n") : undefined;
+		// Harness custom prompt fully replaces the default/loader system prompt.
+		const customPrompt = harnessPrompt.custom ?? loaderSystemPrompt;
 
 		this._baseSystemPromptOptions = {
 			cwd: this._cwd,
 			skills: loadedSkills,
+			injectSkills,
 			contextFiles: loadedContextFiles,
-			customPrompt: loaderSystemPrompt,
+			customPrompt,
 			appendSystemPrompt,
 			selectedTools: validToolNames,
 			toolSnippets,
 			promptGuidelines,
+			promptIntro: harnessPrompt.intro ?? undefined,
+			includeDefaultGuidelines: harnessPrompt.defaultGuidelines,
+			includePiDocs: harnessPrompt.includePiDocs,
 		};
 		return buildSystemPrompt(this._baseSystemPromptOptions);
 	}
@@ -2380,6 +2402,8 @@ export class AgentSession {
 		const autoResizeImages = this.settingsManager.getImageAutoResize();
 		const shellCommandPrefix = this.settingsManager.getShellCommandPrefix();
 		const shellPath = this.settingsManager.getShellPath();
+		const harness = this.harnessConfig.get();
+		const { truncation, limits, bash: bashConfig, read: readConfig } = harness.tools;
 		const baseToolDefinitions = this._baseToolsOverride
 			? Object.fromEntries(
 					Object.entries(this._baseToolsOverride).map(([name, tool]) => [
@@ -2388,8 +2412,23 @@ export class AgentSession {
 					]),
 				)
 			: createAllToolDefinitions(this._cwd, {
-					read: { autoResizeImages },
-					bash: { commandPrefix: shellCommandPrefix, shellPath },
+					read: {
+						autoResizeImages,
+						maxLines: truncation.maxLines,
+						maxBytes: truncation.maxBytes,
+						imageMaxWidth: readConfig.image.maxWidth,
+						imageMaxHeight: readConfig.image.maxHeight,
+					},
+					bash: {
+						commandPrefix: shellCommandPrefix,
+						shellPath,
+						maxLines: truncation.maxLines,
+						maxBytes: truncation.maxBytes,
+						defaultTimeoutSeconds: bashConfig.defaultTimeoutSeconds,
+					},
+					grep: { limit: limits.grep, maxBytes: truncation.maxBytes, maxLineLength: truncation.grepMaxLineLength },
+					find: { limit: limits.find, maxBytes: truncation.maxBytes },
+					ls: { limit: limits.ls, maxBytes: truncation.maxBytes },
 				});
 
 		this._baseToolDefinitions = new Map(
@@ -2418,7 +2457,7 @@ export class AgentSession {
 
 		const defaultActiveToolNames = this._baseToolsOverride
 			? Object.keys(this._baseToolsOverride)
-			: ["read", "bash", "edit", "write"];
+			: harness.tools.default;
 		const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
 		this._refreshToolRegistry({
 			activeToolNames: baseActiveToolNames,
@@ -2430,6 +2469,7 @@ export class AgentSession {
 		const previousFlagValues = this._extensionRunner.getFlagValues();
 		await emitSessionShutdownEvent(this._extensionRunner, { type: "session_shutdown", reason: "reload" });
 		await this.settingsManager.reload();
+		this.harnessConfig.reload();
 		resetApiProviders();
 		await this._resourceLoader.reload();
 		this._buildRuntime({

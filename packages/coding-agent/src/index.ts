@@ -149,6 +149,24 @@ export {
 } from "./core/extensions/index.ts";
 // Footer data provider (git branch + extension statuses - data not otherwise available to extensions)
 export type { ReadonlyFooterDataProvider } from "./core/footer-data-provider.ts";
+export {
+	DEFAULT_HARNESS_CONFIG,
+	type HarnessBashConfig,
+	type HarnessConfig,
+	type HarnessConfigError,
+	HarnessConfigManager,
+	type HarnessConfigScope,
+	type HarnessConfigStorage,
+	type HarnessContextConfig,
+	type HarnessModelConfig,
+	type HarnessReadConfig,
+	type HarnessReadImageConfig,
+	type HarnessSkillsConfig,
+	type HarnessSystemPromptConfig,
+	type HarnessToolLimits,
+	type HarnessToolsConfig,
+	type HarnessToolTruncation,
+} from "./core/harness-config.ts";
 export { convertToLlm } from "./core/messages.ts";
 export { ModelRegistry } from "./core/model-registry.ts";
 export type {
